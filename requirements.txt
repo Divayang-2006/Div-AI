@@ -1,0 +1,7 @@
+ollama
+chromadb
+langchain
+langchain-community
+langchain-ollama
+python-telegram-bot
+python-dotenv
