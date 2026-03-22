@@ -1,0 +1,6 @@
+.env
+.venv
+pyproject.toml
+__pycache__/
+Div_AI.egg-info/
+dist/
