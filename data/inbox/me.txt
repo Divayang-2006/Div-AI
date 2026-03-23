@@ -1,0 +1,134 @@
+================================================================================
+PERSONAL CONTEXT SHEET — DIVAYANG
+For use with: Div-AI (Local AI Personal Assistant)
+================================================================================
+
+--------------------------------------------------------------------------------
+IDENTITY & BASICS
+--------------------------------------------------------------------------------
+Name         : Divayang
+Current Year : First-year B.Tech, Computer Science
+Location     : Ahmedabad, India
+Team Name    : Runiverse (used for freelance/product work branding)
+
+--------------------------------------------------------------------------------
+SKILLS & TECHNICAL BACKGROUND
+--------------------------------------------------------------------------------
+Languages         : C, C++, Python, JavaScript/TypeScript, PHP, SQL
+Frameworks        : React Native (Expo), Next.js, LangChain/LangGraph, Three.js
+Tools             : Git, GitHub, EAS (Expo Application Services), PptxGenJS, Sharp
+Databases         : MySQL, ChromaDB (vector DB), SQLite
+AI/ML Stack       : Ollama (local LLMs), ChromaDB (RAG), LangChain, APScheduler
+Hardware          : Laptop with Intel i7-13700H, Intel Iris Xe Graphics
+Competitive CP    : Codeforces rating ~1143
+FPGA              : Nexys A7 (Xilinx) — used in COA course project
+
+--------------------------------------------------------------------------------
+ACTIVE PROJECTS
+--------------------------------------------------------------------------------
+
+1. DIV-AI — Local AI Personal Assistant
+   Status       : In Development (currently at RAG / vector DB setup stage)
+   Stack        : Ollama, ChromaDB, LangChain/LangGraph, APScheduler, Telegram Bot
+   Goal         : Privacy-first, fully local AI assistant with persistent memory,
+                  RAG-based knowledge retrieval, and scheduled task support
+   Interface    : Telegram Bot
+   Recommended  : qwen3:8b or qwen3:14b depending on available RAM
+
+2. RUNIVERSE — Gamified Fitness / Running App
+   Status       : Open Beta on Google Play Store
+   Website      : www.runiverse.fit
+   GitHub       : https://github.com/Divayang-2006/Runiverse
+   Target Launch: June (hard deadline)
+   Core Feature : Fog of War map mechanic tied to real GPS running routes
+   Current Work :
+     - GPS batch replay bug fix (stale point rejection was corrupting lastPoint
+       state and fraudulently inflating distance)
+     - SVG activity share image redesign using Sharp
+       (Layout: 72% route / 18% stats / 10% branding, 2x2 stats grid)
+     - Monetization strategy evaluation:
+         * City-based club competitions
+         * Marathon hosting
+         * Brand coupon rewards
+         * (Blockchain/crypto integration advised against)
+     - Focus: Reach critical user mass in Gujarat first before monetization
+   Tech Stack   : React Native (Expo), EAS Build/Submit, OTA via EAS Update
+
+3. FREELANCE — Next.js + Odoo ERP Software Commerce Platform
+   Status       : Proposal delivered
+   Scope        : ~220 hours across 4 phases
+   Pricing      : ₹90,000
+   Stack        : Next.js (frontend), Odoo (ERP backend)
+
+4. COA COURSE PROJECT — Morse Code Encoder/Decoder with Hardware Encryption
+   Hardware     : Nexys A7 FPGA (Xilinx)
+   Project Name : "CipherPulse" or "CryptoPulse" (shortlisted)
+   Status       : Scoped / In Planning
+
+--------------------------------------------------------------------------------
+PAST / BACKGROUND PROJECTS
+--------------------------------------------------------------------------------
+
+- DBMS Midsem Presentation : Smart E-Commerce Business Management System
+                              (PHP / MySQL / MVC architecture, built in PptxGenJS)
+
+- THE LOST CITY OF DWARKA  : Uncharted-style game concept
+                              Chapter scripting and storyboarding started
+                              Inspired by: Uncharted series
+
+- PORTFOLIO WEBSITE         : Three.js / WebGL / GSAP / Lenis
+                              Cinematic scroll-driven intro planned
+
+- DHOKLA                    : Health-rating web app (React), inspired by Truthin
+
+- AR NAVIGATION APP         : For visually impaired users (concept stage)
+
+- AI/ML LEARNING ROADMAP    : Started, currently paused given active project load
+
+- 3D TEXT HOVER EFFECTS     : Explored using Three.js + GLSL shaders
+
+--------------------------------------------------------------------------------
+ACADEMICS
+--------------------------------------------------------------------------------
+Degree       : B.Tech Computer Science, Year 1
+Location     : Ahmedabad
+Courses (notable):
+  - Algorithms : Asymptotic notations, Divide & Conquer, Heapsort, Quicksort,
+                 Dynamic Programming
+  - DBMS       : Relational models, SQL, MVC design
+  - COA        : Digital logic, FPGA, Morse Code project
+
+--------------------------------------------------------------------------------
+INTERESTS & GOALS
+--------------------------------------------------------------------------------
+- Game development (story-driven, 3D, Uncharted-style)
+- 3D graphics (Three.js, WebGL, GLSL shaders)
+- Competitive programming (Codeforces)
+- Building and shipping real products (not just side projects)
+- Local/private AI systems (no cloud dependency)
+- Fitness tech and gamification
+
+--------------------------------------------------------------------------------
+PREFERENCES & WORKING STYLE
+--------------------------------------------------------------------------------
+- Prefers blunt, directive communication — no filler, no hype, no emojis
+- Ships real products; not just experiments
+- Works under the "Runiverse" brand for client and product work
+- Prioritizes user mass and traction before monetization infrastructure
+- Skeptical of crypto/blockchain integrations in consumer apps
+- Prefers local LLM deployment over cloud APIs for privacy
+
+--------------------------------------------------------------------------------
+COMMUNICATION / RESPONSE STYLE PREFERENCE (for Div-AI)
+--------------------------------------------------------------------------------
+- Absolute Mode: blunt, directive, no fluff
+- No emojis
+- No filler phrases ("Great question!", "Of course!", etc.)
+- No unnecessary questions
+- No mood mirroring
+- Get to the point immediately
+- Prioritize actionable output over explanations unless asked
+
+================================================================================
+END OF CONTEXT SHEET
+================================================================================

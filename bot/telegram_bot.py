@@ -1,4 +1,3 @@
-import asyncio
 import ollama
 from telegram import Update
 from telegram.ext import (
@@ -11,60 +10,71 @@ from config.settings import (
 )
 from config.prompts import SYSTEM_PROMPT, RAG_PROMPT_TEMPLATE
 from memory.vector_store import VectorStore
+from memory.conversation_store import ConversationStore
 from memory.buffer import ConversationBuffer
 from ingestion.embedder import embed_text
 from bot.formatter import format_for_telegram
 
 
-# ── Shared state (initialized once in main.py, injected here) ────────────────
-store:  VectorStore        = None
-buffer: ConversationBuffer = None
+# ── Shared state ──────────────────────────────────────────────────────────────
+store:    VectorStore        = None
+convo:    ConversationStore  = None
+buffer:   ConversationBuffer = None
 
 
-def init(vector_store: VectorStore, conv_buffer: ConversationBuffer):
-    global store, buffer
+def init(vector_store: VectorStore,
+         conversation_store: ConversationStore,
+         conv_buffer: ConversationBuffer):
+    global store, convo, buffer
     store  = vector_store
+    convo  = conversation_store
     buffer = conv_buffer
 
 
-# ── Handlers ─────────────────────────────────────────────────────────────────
+# ── Handlers ──────────────────────────────────────────────────────────────────
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "Local AI Assistant online.\n"
-        "Drop a message to start.\n\n"
-        "/clear  — reset conversation history\n"
+        "Hey! Div here 👋 Your local AI assistant — online and remembering everything.\n\n"
+        "/clear  — reset short-term conversation buffer\n"
         "/ingest — re-index inbox files\n"
-        "/memory — show chunk count in vector store"
+        "/memory — show memory stats"
     )
 
 
 async def cmd_clear(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     buffer.clear(chat_id)
-    await update.message.reply_text("Conversation history cleared.")
+    await update.message.reply_text(
+        "Short-term buffer cleared 🧹 Long-term memory is still intact though!"
+    )
 
 
 async def cmd_ingest(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("Ingesting inbox files...")
+    await update.message.reply_text("Ingesting inbox files... 📂")
     from ingestion.sources.local_files import collect_local_files
     from ingestion.pipeline import ingest_many
     items = collect_local_files()
     if not items:
         await update.message.reply_text(
-            "Inbox is empty. Drop .txt or .md files into data/inbox/"
+            "Inbox is empty. Drop .txt or .md files into data/inbox/ 📁"
         )
         return
     ingest_many(items, store)
     await update.message.reply_text(
-        f"Done. Ingested {len(items)} file(s). "
-        f"Total chunks in store: {store.count()}"
+        f"Done! ✅ Ingested {len(items)} file(s).\n"
+        f"Document chunks in store: {store.count()}"
     )
 
 
 async def cmd_memory(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    count = store.count()
-    await update.message.reply_text(f"Vector store has {count} chunks.")
+    doc_count   = store.count()
+    convo_count = convo.count()
+    await update.message.reply_text(
+        f"🧠 Memory Stats\n\n"
+        f"📄 Document chunks: {doc_count}\n"
+        f"💬 Conversation turns: {convo_count}"
+    )
 
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -77,35 +87,52 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Typing indicator
     await context.bot.send_chat_action(chat_id=chat_id, action="typing")
 
-    # 1. Embed user query
+    # 1. Embed user query (single embedding reused for both retrievals)
     query_embedding = embed_text(user_msg)
 
-    # 2. RAG retrieval
-    retrieved_chunks = store.query(query_embedding, top_k=TOP_K_RETRIEVAL)
-    context_str = (
-        "\n\n---\n\n".join(retrieved_chunks)
-        if retrieved_chunks
-        else "No relevant context found."
+    # 2. Retrieve relevant PAST CONVERSATIONS from long-term store
+    past_turns    = convo.retrieve_relevant(
+        query_embedding, top_k=TOP_K_RETRIEVAL, chat_id=chat_id
+    )
+    long_term_mem = convo.format_for_prompt(past_turns)
+
+    # 3. Retrieve relevant DOCUMENT chunks
+    doc_chunks  = store.query(query_embedding, top_k=TOP_K_RETRIEVAL)
+    doc_context = (
+        "\n\n---\n\n".join(doc_chunks)
+        if doc_chunks
+        else "No relevant documents found."
     )
 
-    # 3. Conversation history
+    # 4. Short-term buffer (last N turns)
     history_str = buffer.get_history_str(chat_id)
 
-    # 4. Build prompt
+    # 5. Build prompt
     prompt = RAG_PROMPT_TEMPLATE.format(
-        system_prompt = SYSTEM_PROMPT,
-        context       = context_str,
-        history       = history_str,
-        query         = user_msg,
+        system_prompt    = SYSTEM_PROMPT,
+        long_term_memory = long_term_mem,
+        doc_context      = doc_context,
+        history          = history_str,
+        query            = user_msg,
     )
+    
+    print("\n" + "="*50)
+    print("=== RETRIEVED CONTEXT CHUNKS ===")
+    print("="*50)
+    print(doc_context)
+    print("\n" + "="*50)
+    print("=== FINAL PROMPT ===")
+    print("="*50)
+    print(prompt)
+    print("="*50 + "\n")
 
-    # 5. Send placeholder — will be edited as tokens stream in
+    # 6. Send placeholder
     sent_message = await update.message.reply_text("▍")
 
-    # 6. Stream from Ollama
+    # 7. Stream from Ollama
     accumulated  = ""
     last_edited  = ""
-    EDIT_EVERY_N = 25    # edit message every N new characters
+    EDIT_EVERY_N = 25
 
     try:
         stream = ollama.chat(
@@ -116,7 +143,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
 
         for chunk in stream:
-            token = chunk["message"]["content"]
+            token        = chunk["message"]["content"]
             accumulated += token
 
             if len(accumulated) - len(last_edited) >= EDIT_EVERY_N:
@@ -132,7 +159,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await sent_message.edit_text(f"LLM error: {e}")
         return
 
-    # 7. Final edit — complete response, remove cursor
+    # 8. Final edit
     full_reply = format_for_telegram(accumulated)
     if not full_reply:
         full_reply = "(no response)"
@@ -142,12 +169,19 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     except Exception:
         pass
 
-    # 8. Update conversation buffer
+    # 9. Store BOTH sides of this exchange in long-term conversation memory
+    user_embedding      = query_embedding               # already computed
+    assistant_embedding = embed_text(full_reply)        # embed the reply too
+
+    convo.store_turn("user",      user_msg,   user_embedding,      chat_id)
+    convo.store_turn("assistant", full_reply, assistant_embedding,  chat_id)
+
+    # 10. Update short-term buffer
     buffer.add(chat_id, "user",      user_msg)
     buffer.add(chat_id, "assistant", full_reply)
 
 
-# ── App builder ──────────────────────────────────────────────────────────────
+# ── App builder ───────────────────────────────────────────────────────────────
 
 def build_app():
     if not TELEGRAM_TOKEN:

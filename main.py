@@ -4,6 +4,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import logging
 from memory.vector_store import VectorStore
+from memory.conversation_store import ConversationStore
 from memory.buffer import ConversationBuffer
 from ingestion.sources.local_files import collect_local_files
 from ingestion.pipeline import ingest_many
@@ -19,23 +20,25 @@ log = logging.getLogger(__name__)
 def main():
     log.info("Starting Local AI Assistant...")
 
-    # Init shared state
-    store  = VectorStore()
-    buffer = ConversationBuffer()
+    # Init all memory layers
+    store  = VectorStore()         # document store
+    convo  = ConversationStore()   # long-term conversation memory
+    buffer = ConversationBuffer()  # short-term in-memory buffer
 
-    # Inject into bot module
-    telegram_bot.init(store, buffer)
+    # Inject into bot
+    telegram_bot.init(store, convo, buffer)
 
-    # Ingest inbox files on startup (idempotent — upsert by content hash)
+    # Ingest inbox files on startup
     log.info("Checking inbox for new files...")
     items = collect_local_files()
     if items:
         ingest_many(items, store)
-        log.info(f"Startup ingestion complete. Store has {store.count()} chunks.")
+        log.info(f"Startup ingestion complete. Document store: {store.count()} chunks.")
     else:
-        log.info(f"Inbox empty. Store has {store.count()} existing chunks.")
+        log.info(f"Inbox empty. Document store: {store.count()} chunks. "
+                 f"Conversation memory: {convo.count()} turns.")
 
-    # Start Telegram bot (blocking)
+    # Start bot
     log.info("Bot running. Waiting for messages...")
     app = telegram_bot.build_app()
     app.run_polling()
