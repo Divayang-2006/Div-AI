@@ -14,18 +14,19 @@ LOGS_PATH      = str(BASE_DIR / "data" / "logs")
 LLM_MODEL       = "qwen3:8b"          # swap to qwen3:14b if RAM allows
 EMBED_MODEL     = "nomic-embed-text"
 OLLAMA_BASE_URL = "http://localhost:11434"
-LLM_KEEP_ALIVE  = "5m"               # unload model after 5min idle
+LLM_KEEP_ALIVE  = "5m"
 
 # ── ChromaDB ─────────────────────────────────────────────────────────────────
 CHROMA_COLLECTION = "assistant_memory"
 
 # ── RAG ──────────────────────────────────────────────────────────────────────
-CHUNK_SIZE        = 500
-CHUNK_OVERLAP     = 50
-TOP_K_RETRIEVAL   = 5                # how many chunks to inject per query
+CHUNK_SIZE           = 500
+CHUNK_OVERLAP        = 50
+TOP_K_RETRIEVAL      = 3      # max chunks to retrieve per source
+SIMILARITY_THRESHOLD = 0.2    # cosine distance cutoff — chunks above this are discarded
 
-# ── Conversation Buffer ──────────────────────────────────────────────────────
-MAX_BUFFER_TURNS  = 10               # keep last N user/assistant turns in prompt
+# ── Conversation Buffer ───────────────────────────────────────────────────────
+MAX_BUFFER_TURNS = 10
 
-# ── Telegram ─────────────────────────────────────────────────────────────────
+# ── Telegram ──────────────────────────────────────────────────────────────────
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")

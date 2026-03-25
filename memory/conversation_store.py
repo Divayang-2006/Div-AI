@@ -2,20 +2,13 @@ import hashlib
 from datetime import datetime
 import chromadb
 from chromadb.config import Settings
-from config.settings import CHROMA_DB_PATH
+from config.settings import CHROMA_DB_PATH, SIMILARITY_THRESHOLD
 
 
 CONVERSATION_COLLECTION = "conversation_memory"
 
 
 class ConversationStore:
-    """
-    Persistent long-term memory for all chat turns.
-    Every user message and assistant reply is embedded and stored here.
-    Survives restarts. Grows over time.
-    Separate from the document vector store.
-    """
-
     def __init__(self):
         self.client = chromadb.PersistentClient(
             path=CHROMA_DB_PATH,
@@ -29,10 +22,6 @@ class ConversationStore:
 
     def store_turn(self, role: str, content: str,
                    embedding: list[float], chat_id: int):
-        """
-        Store a single conversation turn.
-        role: 'user' or 'assistant'
-        """
         now       = datetime.now()
         unique_id = hashlib.md5(
             f"{chat_id}:{role}:{content}:{now.isoformat()}".encode()
@@ -51,47 +40,49 @@ class ConversationStore:
         )
 
     def retrieve_relevant(self, query_embedding: list[float],
-                          top_k: int = 5, chat_id: int = None) -> list[dict]:
+                          top_k: int = 3, chat_id: int = None) -> list[dict]:
         """
-        Retrieve the most relevant past conversation turns.
-        Returns list of {role, content, timestamp} dicts, oldest first.
-        Optionally filter by chat_id.
+        Retrieve semantically relevant past turns.
+        Filters out turns with cosine distance >= SIMILARITY_THRESHOLD.
         """
-        if self.collection.count() == 0:
+        count = self.collection.count()
+        if count == 0:
             return []
 
         kwargs = dict(
             query_embeddings = [query_embedding],
-            n_results        = min(top_k, self.collection.count()),
-            include          = ["documents", "metadatas"],
+            n_results        = min(top_k, count),
+            include          = ["documents", "metadatas", "distances"],
         )
         if chat_id:
             kwargs["where"] = {"chat_id": str(chat_id)}
 
-        results  = self.collection.query(**kwargs)
-        docs     = results.get("documents", [[]])[0]
-        metas    = results.get("metadatas", [[]])[0]
+        results   = self.collection.query(**kwargs)
+        docs      = results["documents"][0]
+        metas     = results["metadatas"][0]
+        distances = results["distances"][0]
 
-        turns = []
-        for doc, meta in zip(docs, metas):
-            turns.append({
+        turns = [
+            {
                 "role":      meta.get("role", "unknown"),
                 "content":   doc,
                 "timestamp": meta.get("timestamp", ""),
-            })
+            }
+            for doc, meta, dist in zip(docs, metas, distances)
+            if dist < SIMILARITY_THRESHOLD
+        ]
 
-        # Sort oldest → newest so the context reads chronologically
+        # Sort oldest → newest
         turns.sort(key=lambda x: x["timestamp"])
         return turns
 
     def format_for_prompt(self, turns: list[dict]) -> str:
-        """Format retrieved turns into a readable prompt block."""
         if not turns:
             return "No relevant past conversations found."
         lines = []
         for t in turns:
-            prefix = "User" if t["role"] == "user" else "Assistant"
-            ts     = t["timestamp"][:16].replace("T", " ")  # "2026-03-22 23:45"
+            prefix = "User" if t["role"] == "user" else "Div"
+            ts     = t["timestamp"][:16].replace("T", " ")
             lines.append(f"[{ts}] {prefix}: {t['content']}")
         return "\n".join(lines)
 
