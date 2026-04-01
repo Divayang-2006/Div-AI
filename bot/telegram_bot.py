@@ -102,7 +102,7 @@ def _summarize_with_llm(history_str: str) -> str:
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "Hey! Div here 👋 Your local AI assistant — online and remembering everything.\n\n"
+        "Hey! Div here Your local AI assistant — online and remembering everything.\n\n"
         "/clear  — reset short-term conversation buffer\n"
         "/ingest — re-index inbox files\n"
         "/memory — show memory stats\n"
@@ -119,13 +119,15 @@ async def cmd_clear(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def cmd_ingest(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    await update.message.reply_text("Ingesting inbox files... 📂")
-    from ingestion.sources.local_files import collect_local_files
+    await update.message.reply_text("Ingesting inbox files and obsidian vault files")
+    from ingestion.sources.local_files import collect_local_files , collect_obsidian_files
     from ingestion.pipeline import ingest_many
     items = collect_local_files()
+    obsidian_items = collect_obsidian_files()
+    items.extend(obsidian_items)
     if not items:
         await update.message.reply_text(
-            "Inbox is empty. Drop .txt or .md files into data/inbox/ 📁"
+            "Inbox is empty. Drop .txt or .md files into data/inbox/ "
         )
         return
     ingest_many(items, store)
@@ -189,16 +191,15 @@ async def cmd_save(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     await status_msg.edit_text(
-        f"① TXT saved → `{txt_path}`\n"
-        f"② Summary generated ✓\n"
-        f"③ Embedding & indexing...",
+        f"1. TXT saved → `{txt_path}`\n"
+        f"2. Summary generated ✓\n"
+        f"3. Embedding & indexing...",
         parse_mode="Markdown"
     )
 
    # ── Step 3: Embed summary + store in ChromaDB ────────────────────────────
     try:
         summary_embedding = embed_text(summary)
-
         chunk_id = hashlib.md5(
             f"saved_chat:{chat_id}:{timestamp}".encode()
         ).hexdigest()
@@ -216,9 +217,9 @@ async def cmd_save(update: Update, context: ContextTypes.DEFAULT_TYPE):
         }])
     except Exception as e:
         await status_msg.edit_text(
-            f"① TXT saved → `{txt_path}`\n"
-            f"② Summary generated ✓\n"
-            f"③ ChromaDB indexing failed: {e}",
+            f"1. TXT saved → `{txt_path}`\n"
+            f"2. Summary generated ✓\n"
+            f"3. ChromaDB indexing failed: {e}",
             parse_mode="Markdown"
         )
         return

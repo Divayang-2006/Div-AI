@@ -9,6 +9,8 @@ BASE_DIR       = Path(__file__).resolve().parent.parent
 CHROMA_DB_PATH = str(BASE_DIR / "data" / "chroma_db")
 INBOX_PATH     = str(BASE_DIR / "data" / "inbox")
 LOGS_PATH      = str(BASE_DIR / "data" / "logs")
+OBSIDIAN_VAULT_EMBEDDINGS_PATH = str(BASE_DIR / "data" / "obsidian_vault")
+OBSIDIAN_VAULT_PATH = str("D:/Obsidian-Docs/Divayang")
 
 # ── Ollama ───────────────────────────────────────────────────────────────────
 LLM_MODEL       = "qwen3:8b"          # swap to qwen3:14b if RAM allows
@@ -23,7 +25,7 @@ CHROMA_COLLECTION = "assistant_memory"
 CHUNK_SIZE           = 500
 CHUNK_OVERLAP        = 50
 TOP_K_RETRIEVAL      = 3      # max chunks to retrieve per source
-SIMILARITY_THRESHOLD = 0.2    # cosine distance cutoff — chunks above this are discarded
+SIMILARITY_THRESHOLD = 0.6    # cosine distance cutoff — chunks above this are discarded
 
 # ── Conversation Buffer ───────────────────────────────────────────────────────
 MAX_BUFFER_TURNS = 10

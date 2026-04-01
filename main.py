@@ -6,7 +6,7 @@ import logging
 from memory.vector_store import VectorStore
 from memory.conversation_store import ConversationStore
 from memory.buffer import ConversationBuffer
-from ingestion.sources.local_files import collect_local_files
+from ingestion.sources.local_files import collect_local_files, collect_obsidian_files
 from ingestion.pipeline import ingest_many
 import bot.telegram_bot as telegram_bot
 
@@ -24,6 +24,7 @@ def main():
     store  = VectorStore()         # document store
     convo  = ConversationStore()   # long-term conversation memory
     buffer = ConversationBuffer()  # short-term in-memory buffer
+    obsidian_vault = None          
 
     # Inject into bot
     telegram_bot.init(store, convo, buffer)
@@ -31,6 +32,8 @@ def main():
     # Ingest inbox files on startup
     log.info("Checking inbox for new files...")
     items = collect_local_files()
+    obsidian_items = collect_obsidian_files()
+    items.extend(obsidian_items)
     if items:
         ingest_many(items, store)
         log.info(f"Startup ingestion complete. Document store: {store.count()} chunks.")

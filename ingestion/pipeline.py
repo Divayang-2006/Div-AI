@@ -4,9 +4,10 @@ from ingestion.embedder import embed_text
 from memory.vector_store import VectorStore
 
 
-def _chunk_id(text: str) -> str:
+def _chunk_id(text: str, source: str, index: int) -> str:
     """Deterministic ID so re-ingesting the same text upserts, not duplicates."""
-    return hashlib.md5(text.encode()).hexdigest()
+    raw = f"{source}_{index}_{text}"
+    return hashlib.md5(raw.encode()).hexdigest()
 
 
 def ingest(raw_text: str, metadata: dict, store: VectorStore):
@@ -23,7 +24,7 @@ def ingest(raw_text: str, metadata: dict, store: VectorStore):
     for c in chunks:
         embedding = embed_text(c["text"])
         records.append({
-            "id":        _chunk_id(c["text"]),
+            "id":        _chunk_id(c["text"], metadata.get("source", "unknown"), len(records)),
             "text":      c["text"],
             "embedding": embedding,
             "metadata":  c["metadata"],
