@@ -13,7 +13,8 @@ OBSIDIAN_VAULT_EMBEDDINGS_PATH = str(BASE_DIR / "data" / "obsidian_vault")
 OBSIDIAN_VAULT_PATH = str("D:/Obsidian-Docs/Divayang")
 
 # ── Ollama ───────────────────────────────────────────────────────────────────
-LLM_MODEL       = "qwen3:8b"          # swap to qwen3:14b if RAM allows
+LLM_MODEL       = "qwen3:8b"
+LLM_MODEL_2     = "gemma4:e4b"
 EMBED_MODEL     = "nomic-embed-text"
 OLLAMA_BASE_URL = "http://localhost:11434"
 LLM_KEEP_ALIVE  = "5m"
@@ -32,3 +33,6 @@ MAX_BUFFER_TURNS = 10
 
 # ── Telegram ──────────────────────────────────────────────────────────────────
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+
+# ── External tools ─────────────────────────────────────────────────────────────
+TAVILY_API_KEY = os.getenv("TAVILY_API_KEY")

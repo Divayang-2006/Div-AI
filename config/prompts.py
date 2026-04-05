@@ -71,3 +71,86 @@ RAG_PROMPT_TEMPLATE = """
 
 --- ASSISTANT ---
 """
+
+SUMMARIZE_PROMPT = """\
+You are a memory consolidation assistant.
+Below is a raw conversation transcript between a user and their AI assistant.
+
+Your job: produce a dense, factual memory document capturing —
+- Key topics and subjects discussed
+- Specific facts, numbers, names, or decisions mentioned
+- Any action items or open questions
+- Context that would be useful to recall in future conversations
+
+Rules:
+- Output ONLY the memory document. No preamble, no labels, no meta-commentary.
+- Write in third-person declarative sentences.
+- Be specific. Avoid vague summaries like "they talked about work".
+
+TRANSCRIPT:
+{history}
+"""
+
+INTENT_PROMPT = """\
+Classify the user's intent into one label only:
+- CALENDAR_TOOL: needs Google Calendar data (schedule, events, meetings, availability, upcoming items, time conflicts).
+- WEB_SEARCH_TOOL: needs fresh external/web information (latest news, current events, recent updates, live/public facts not in local docs).
+- DIRECT_ANSWER: does not need calendar data.
+
+Return exactly one of these labels with no extra text.
+
+Recent conversation:
+{history}
+
+User message:
+{query}
+"""
+
+CALENDAR_RESPONSE_PROMPT = """\
+{system_prompt}
+
+You have access to live Google Calendar context below.
+Use it when relevant and answer the user directly.
+If calendar context is missing or irrelevant, say so clearly.
+
+--- GOOGLE CALENDAR CONTEXT ---
+{calendar_context}
+
+--- LONG-TERM MEMORY ---
+{long_term_memory}
+
+--- DOCUMENT CONTEXT ---
+{doc_context}
+
+--- RECENT CONVERSATION ---
+{history}
+
+--- USER ---
+{query}
+
+--- ASSISTANT ---
+"""
+WEB_SEARCH_RESPONSE_PROMPT = """\
+{system_prompt}
+
+You have access to Tavily web search context below.
+Use it only as supporting evidence and answer the user directly.
+If web context is missing or weak, say so clearly.
+
+--- TAVILY WEB CONTEXT ---
+{web_context}
+
+--- LONG-TERM MEMORY ---
+{long_term_memory}
+
+--- DOCUMENT CONTEXT ---
+{doc_context}
+
+--- RECENT CONVERSATION ---
+{history}
+
+--- USER ---
+{query}
+
+--- ASSISTANT ---
+"""

@@ -2,6 +2,8 @@ import ollama
 import os
 import datetime
 import hashlib
+import re
+import importlib
 from telegram import Update
 from telegram.ext import (
     ApplicationBuilder, CommandHandler, MessageHandler,
@@ -9,14 +11,15 @@ from telegram.ext import (
 )
 
 from config.settings import (
-    TELEGRAM_TOKEN, LLM_MODEL, LLM_KEEP_ALIVE, TOP_K_RETRIEVAL
+    TELEGRAM_TOKEN, LLM_MODEL_2, LLM_KEEP_ALIVE, TOP_K_RETRIEVAL, TAVILY_API_KEY
 )
-from config.prompts import SYSTEM_PROMPT, RAG_PROMPT_TEMPLATE
+from config.prompts import SYSTEM_PROMPT, RAG_PROMPT_TEMPLATE, WEB_SEARCH_RESPONSE_PROMPT, CALENDAR_RESPONSE_PROMPT, INTENT_PROMPT, SUMMARIZE_PROMPT
 from memory.vector_store import VectorStore
 from memory.conversation_store import ConversationStore
 from memory.buffer import ConversationBuffer
 from ingestion.embedder import embed_text
 from bot.formatter import format_for_telegram
+from GoogleCalender.connect import get_upcoming_events, format_events_for_prompt
 
 
 # ── Shared state ──────────────────────────────────────────────────────────────
@@ -26,24 +29,8 @@ buffer: ConversationBuffer = None
 
 SAVED_CHATS_DIR = "data/saved_chats"
 
-SUMMARIZE_PROMPT = """\
-You are a memory consolidation assistant.
-Below is a raw conversation transcript between a user and their AI assistant.
 
-Your job: produce a dense, factual memory document capturing —
-- Key topics and subjects discussed
-- Specific facts, numbers, names, or decisions mentioned
-- Any action items or open questions
-- Context that would be useful to recall in future conversations
 
-Rules:
-- Output ONLY the memory document. No preamble, no labels, no meta-commentary.
-- Write in third-person declarative sentences.
-- Be specific. Avoid vague summaries like "they talked about work".
-
-TRANSCRIPT:
-{history}
-"""
 
 
 def init(vector_store: VectorStore,
@@ -90,12 +77,97 @@ def _summarize_with_llm(history_str: str) -> str:
     """
     prompt   = SUMMARIZE_PROMPT.format(history=history_str)
     response = ollama.chat(
-        model      = LLM_MODEL,
+        model      = LLM_MODEL_2,
         keep_alive = LLM_KEEP_ALIVE,
         messages   = [{"role": "user", "content": prompt}],
         stream     = False,
     )
     return response["message"]["content"].strip()
+
+
+def _extract_max_results(user_msg: str) -> int:
+    nums = re.findall(r"\b(\d{1,2})\b", user_msg)
+    if not nums:
+        return 10
+    return min(max(int(nums[0]), 1), 20)
+
+
+def _extract_tavily_context(query: str, max_results: int = 5) -> str:
+    if not TAVILY_API_KEY:
+        return "Tavily API key is missing. Set TAVILY_API_KEY in .env"
+
+    try:
+        tavily_module = importlib.import_module("tavily")
+        TavilyClient = getattr(tavily_module, "TavilyClient")
+    except Exception as e:
+        return f"Tavily client import failed: {e}"
+
+    try:
+        client = TavilyClient(api_key=TAVILY_API_KEY)
+        result = client.search(
+            query=query,
+            search_depth="basic",
+            max_results=max_results,
+            include_answer=True,
+        )
+    except Exception as e:
+        return f"Tavily search failed: {e}"
+
+    answer = result.get("answer") or ""
+    results = result.get("results", [])
+    if not answer and not results:
+        return "No relevant web results found."
+
+    lines = []
+    if answer:
+        lines.append(f"Tavily answer: {answer}")
+
+    lines.append("Top web results:")
+    for idx, item in enumerate(results, start=1):
+        title = item.get("title", "(No title)")
+        url = item.get("url", "")
+        content = (item.get("content") or "").strip().replace("\n", " ")
+        if len(content) > 300:
+            content = content[:300] + "..."
+        lines.append(f"{idx}. {title}")
+        if url:
+            lines.append(f"   URL: {url}")
+        if content:
+            lines.append(f"   Snippet: {content}")
+
+    return "\n".join(lines)
+
+
+def classify_intent(user_msg: str, history_str: str) -> str:
+    lower_msg = user_msg.lower()
+
+    quick_keywords = [
+        "calendar", "schedule", "meeting", "meetings", "event", "events",
+        "availability", "available", "free", "busy", "appointment", "appointments"
+    ]
+    if any(k in lower_msg for k in quick_keywords):
+        return "CALENDAR_TOOL"
+
+    web_keywords = [
+        "latest", "news", "current", "today", "breaking", "recent", "update",
+        "price", "stock", "weather", "trend", "trending", "release", "announced"
+    ]
+    if any(k in lower_msg for k in web_keywords):
+        return "WEB_SEARCH_TOOL"
+
+    prompt = INTENT_PROMPT.format(history=history_str[-2000:], query=user_msg)
+    response = ollama.chat(
+        model=LLM_MODEL_2,
+        keep_alive=LLM_KEEP_ALIVE,
+        messages=[{"role": "user", "content": prompt}],
+        stream=False,
+    )
+    label = response["message"]["content"].strip().upper()
+    if "CALENDAR_TOOL" in label:
+        return "CALENDAR_TOOL"
+    if "WEB_SEARCH_TOOL" in label:
+        return "WEB_SEARCH_TOOL"
+    return "DIRECT_ANSWER"
 
 
 # ── Handlers ──────────────────────────────────────────────────────────────────
@@ -106,7 +178,8 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/clear  — reset short-term conversation buffer\n"
         "/ingest — re-index inbox files\n"
         "/memory — show memory stats\n"
-        "/save   — save chat to TXT and index into long-term memory"
+        "/save   — save chat to TXT and index into long-term memory\n"
+        "/div <message> — get a reply from Div"
     )
 
 
@@ -159,9 +232,9 @@ async def cmd_save(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     status_msg = await update.message.reply_text(
         "Saving chat...\n"
-        "① Writing TXT\n"
-        "② Summarizing with LLM\n"
-        "③ Embedding & indexing into ChromaDB"
+        "1 Writing TXT\n"
+        "2 Summarizing with LLM\n"
+        "3 Embedding & indexing into ChromaDB"
     )
 
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -174,8 +247,8 @@ async def cmd_save(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     await status_msg.edit_text(
-        f"① TXT saved → `{txt_path}`\n"
-        f"② Summarizing with LLM...",
+        f"1. TXT saved → `{txt_path}`\n"
+        f"2. Summarizing with LLM...",
         parse_mode="Markdown"
     )
 
@@ -184,8 +257,8 @@ async def cmd_save(update: Update, context: ContextTypes.DEFAULT_TYPE):
         summary = _summarize_with_llm(history_str)
     except Exception as e:
         await status_msg.edit_text(
-            f"① TXT saved → `{txt_path}`\n"
-            f"② LLM summarization failed: {e}",
+            f"1. TXT saved → `{txt_path}`\n"
+            f"2. LLM summarization failed: {e}",
             parse_mode="Markdown"
         )
         return
@@ -239,8 +312,89 @@ async def cmd_save(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    input_text = update.message.text.strip()
+    if "/div" in input_text.lower():
+        await handle_response(update, context)
+    else:
+        await handle_remember(update, context)
+
+
+async def cmd_div(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if update.message is None:
+        return
+
+    user_msg = " ".join(context.args).strip()
+    if not user_msg:
+        await update.message.reply_text("Use /div <message> to chat with Div.")
+        return
+
+    await handle_response(update, context, user_msg=user_msg)
+
+
+async def handle_remember(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    chat_id     = update.effective_chat.id
+    history_str = buffer.get_history_str(chat_id)
+
+    if not history_str.strip():
+        await update.message.reply_text(
+            "Nothing in the current buffer to remember. Have a conversation first."
+        )
+        return
+
+    status_msg = await update.message.reply_text(
+        "Remembering conversation...\n"
+        "1 Summarizing with LLM\n"
+        "2 Embedding & indexing into ChromaDB"
+    )
+
+    # ── Step 1: LLM summarization ────────────────────────────────────────────
+    try:
+        summary = _summarize_with_llm(history_str)
+    except Exception as e:
+        await status_msg.edit_text(f"LLM summarization failed: {e}")
+        return
+
+    await status_msg.edit_text(
+        f"1. Summary generated ✓\n"
+        f"2. Embedding & indexing...",
+    )
+
+   # ── Step 2: Embed summary + store in ChromaDB ────────────────────────────
+    try:
+        summary_embedding = embed_text(summary)
+        chunk_id = hashlib.md5(
+            f"remembered_chat:{chat_id}:{datetime.datetime.now().isoformat()}".encode()
+        ).hexdigest()
+
+        store.upsert([{
+            "id"       : chunk_id,
+            "embedding": summary_embedding,
+            "text"     : summary,
+            "metadata" : {
+                "source"   : "remembered_chat",
+                "chat_id"  : str(chat_id),
+                "timestamp": datetime.datetime.now().isoformat(),
+            },
+        }])
+    except Exception as e:
+        await status_msg.edit_text(f"ChromaDB indexing failed: {e}")
+        return
+
+    preview = summary[:280] + ("..." if len(summary) > 280 else "")
+    await status_msg.edit_text(
+        f"✓ Conversation remembered and indexed\n\n"
+        f"*Chunks in store:* {store.count()}\n\n"
+        f"*Memory document preview:*\n{preview}",
+        parse_mode="Markdown"
+    )
+
+async def handle_response(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    user_msg: str | None = None,
+):
     chat_id  = update.effective_chat.id
-    user_msg = update.message.text.strip()
+    user_msg = (user_msg if user_msg is not None else update.message.text.strip())
 
     if not user_msg:
         return
@@ -263,13 +417,49 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else "No relevant documents found."
     )
 
-    prompt = RAG_PROMPT_TEMPLATE.format(
-        system_prompt    = SYSTEM_PROMPT,
-        long_term_memory = long_term_mem,
-        doc_context      = doc_context,
-        history          = history_str,
-        query            = user_msg,
-    )
+    intent = "DIRECT_ANSWER"
+    try:
+        print("Intent Classification Input:")
+        print(f"User message: {user_msg}")
+        print(f"History: {history_str}")
+        intent = classify_intent(user_msg, history_str)
+    except Exception as e:
+        print(f"[intent] classifier failed, fallback to direct answer: {e}")
+
+    if intent == "CALENDAR_TOOL":
+        try:
+            max_results = _extract_max_results(user_msg)
+            events = get_upcoming_events(max_results=max_results)
+            calendar_context = format_events_for_prompt(events)
+        except Exception as e:
+            calendar_context = f"Google Calendar fetch failed: {e}"
+
+        prompt = CALENDAR_RESPONSE_PROMPT.format(
+            system_prompt=SYSTEM_PROMPT,
+            calendar_context=calendar_context,
+            long_term_memory=long_term_mem,
+            doc_context=doc_context,
+            history=history_str,
+            query=user_msg,
+        )
+    elif intent == "WEB_SEARCH_TOOL":
+        web_context = _extract_tavily_context(user_msg, max_results=5)
+        prompt = WEB_SEARCH_RESPONSE_PROMPT.format(
+            system_prompt=SYSTEM_PROMPT,
+            web_context=web_context,
+            long_term_memory=long_term_mem,
+            doc_context=doc_context,
+            history=history_str,
+            query=user_msg,
+        )
+    else:
+        prompt = RAG_PROMPT_TEMPLATE.format(
+            system_prompt    = SYSTEM_PROMPT,
+            long_term_memory = long_term_mem,
+            doc_context      = doc_context,
+            history          = history_str,
+            query            = user_msg,
+        )
 
     sent_message = await update.message.reply_text("▍")
 
@@ -280,6 +470,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     print("\n" + "=" * 60)
     print(" FINAL ASSEMBLED PROMPT:")
     print("=" * 60)
+    print(f"Intent route: {intent}")
     print(prompt)
     print("=" * 60 + "\n")
 
@@ -289,7 +480,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     try:
         stream = ollama.chat(
-            model      = LLM_MODEL,
+            model      = LLM_MODEL_2,
             keep_alive = LLM_KEEP_ALIVE,
             messages   = [{"role": "user", "content": prompt}],
             stream     = True,
@@ -342,6 +533,7 @@ def build_app():
     app.add_handler(CommandHandler("ingest", cmd_ingest))
     app.add_handler(CommandHandler("memory", cmd_memory))
     app.add_handler(CommandHandler("save",   cmd_save))
+    app.add_handler(CommandHandler("div",    cmd_div))
     app.add_handler(
         MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message)
     )
