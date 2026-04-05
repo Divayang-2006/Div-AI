@@ -4,6 +4,7 @@ import datetime
 import hashlib
 import re
 import importlib
+from typing import Any
 from telegram import Update
 from telegram.ext import (
     ApplicationBuilder, CommandHandler, MessageHandler,
@@ -13,13 +14,19 @@ from telegram.ext import (
 from config.settings import (
     TELEGRAM_TOKEN, LLM_MODEL_2, LLM_KEEP_ALIVE, TOP_K_RETRIEVAL, TAVILY_API_KEY
 )
-from config.prompts import SYSTEM_PROMPT, RAG_PROMPT_TEMPLATE, WEB_SEARCH_RESPONSE_PROMPT, CALENDAR_RESPONSE_PROMPT, INTENT_PROMPT, SUMMARIZE_PROMPT
+from config.prompts import SYSTEM_PROMPT, RAG_PROMPT_TEMPLATE, WEB_SEARCH_RESPONSE_PROMPT, CALENDAR_RESPONSE_PROMPT, TASK_RESPONSE_PROMPT, INTENT_PROMPT, SUMMARIZE_PROMPT
 from memory.vector_store import VectorStore
 from memory.conversation_store import ConversationStore
 from memory.buffer import ConversationBuffer
 from ingestion.embedder import embed_text
 from bot.formatter import format_for_telegram
-from GoogleCalender.connect import get_upcoming_events, format_events_for_prompt
+from GoogleCalender.connect import (
+    get_upcoming_events,
+    format_events_for_prompt,
+    get_tasks,
+    update_task,
+    format_tasks_for_prompt,
+)
 
 
 # ── Shared state ──────────────────────────────────────────────────────────────
@@ -138,6 +145,91 @@ def _extract_tavily_context(query: str, max_results: int = 5) -> str:
     return "\n".join(lines)
 
 
+def _extract_task_id(user_msg: str) -> str | None:
+    msg = user_msg.strip()
+    patterns = [
+        r"(?:task\s*id|id)\s*[:=]\s*([A-Za-z0-9_-]+)",
+        r"mark\s+task\s+([A-Za-z0-9_-]+)\s+(?:done|complete|completed)",
+        r"update\s+task\s+([A-Za-z0-9_-]+)",
+    ]
+    for pattern in patterns:
+        m = re.search(pattern, msg, flags=re.IGNORECASE)
+        if m:
+            return m.group(1)
+    return None
+
+
+def _extract_task_update_payload(user_msg: str) -> dict[str, Any]:
+    msg = user_msg.strip()
+    payload: dict[str, Any] = {
+        "task_id": _extract_task_id(msg),
+        "title": None,
+        "notes": None,
+        "due": None,
+        "status": None,
+    }
+
+    if re.search(r"\b(done|complete|completed|finish|finished)\b", msg, flags=re.IGNORECASE):
+        payload["status"] = "completed"
+    elif re.search(r"\b(reopen|re-open|todo|not done|pending)\b", msg, flags=re.IGNORECASE):
+        payload["status"] = "needsAction"
+
+    # key=value format support, e.g. title=Buy milk
+    for key in ("title", "notes", "due", "status"):
+        m = re.search(rf"\b{key}\s*=\s*(.+?)(?=\s+\w+\s*=|$)", msg, flags=re.IGNORECASE)
+        if m:
+            payload[key] = m.group(1).strip().strip('"')
+
+    if isinstance(payload.get("status"), str):
+        s = payload["status"].lower()
+        if s in ("done", "complete", "completed"):
+            payload["status"] = "completed"
+        elif s in ("todo", "pending", "open", "needsaction"):
+            payload["status"] = "needsAction"
+
+    return payload
+
+
+def _wants_task_update(user_msg: str) -> bool:
+    return bool(
+        re.search(
+            r"\b(update|edit|change|rename|mark|complete|completed|done|reopen)\b",
+            user_msg,
+            flags=re.IGNORECASE,
+        )
+    )
+
+
+def _execute_task_update_from_message(user_msg: str) -> str:
+    payload = _extract_task_update_payload(user_msg)
+    task_id = payload.get("task_id")
+
+    if not task_id:
+        return (
+            "Task update requested but task ID is missing. "
+            "Use format like: update task id=<TASK_ID> status=completed"
+        )
+
+    try:
+        updated = update_task(
+            task_id=task_id,
+            title=payload.get("title"),
+            notes=payload.get("notes"),
+            due=payload.get("due"),
+            status=payload.get("status"),
+        )
+    except Exception as e:
+        return f"Task update failed: {e}"
+
+    return (
+        "Task updated successfully.\n"
+        f"ID: {updated['id']}\n"
+        f"Title: {updated['title']}\n"
+        f"Status: {updated['status']}\n"
+        f"Due: {updated.get('due') or '(none)'}"
+    )
+
+
 def classify_intent(user_msg: str, history_str: str) -> str:
     lower_msg = user_msg.lower()
 
@@ -147,6 +239,13 @@ def classify_intent(user_msg: str, history_str: str) -> str:
     ]
     if any(k in lower_msg for k in quick_keywords):
         return "CALENDAR_TOOL"
+
+    task_keywords = [
+        "task", "tasks", "todo", "to-do", "checklist", "pending", "complete task",
+        "mark done", "mark complete", "reopen task",
+    ]
+    if any(k in lower_msg for k in task_keywords):
+        return "TASK_TOOL"
 
     web_keywords = [
         "latest", "news", "current", "today", "breaking", "recent", "update",
@@ -165,6 +264,8 @@ def classify_intent(user_msg: str, history_str: str) -> str:
     label = response["message"]["content"].strip().upper()
     if "CALENDAR_TOOL" in label:
         return "CALENDAR_TOOL"
+    if "TASK_TOOL" in label:
+        return "TASK_TOOL"
     if "WEB_SEARCH_TOOL" in label:
         return "WEB_SEARCH_TOOL"
     return "DIRECT_ANSWER"
@@ -437,6 +538,27 @@ async def handle_response(
         prompt = CALENDAR_RESPONSE_PROMPT.format(
             system_prompt=SYSTEM_PROMPT,
             calendar_context=calendar_context,
+            long_term_memory=long_term_mem,
+            doc_context=doc_context,
+            history=history_str,
+            query=user_msg,
+        )
+    elif intent == "TASK_TOOL":
+        task_action_result = "No task update requested."
+
+        if _wants_task_update(user_msg):
+            task_action_result = _execute_task_update_from_message(user_msg)
+
+        try:
+            tasks = get_tasks(max_results=20)
+            task_context = format_tasks_for_prompt(tasks)
+        except Exception as e:
+            task_context = f"Google Tasks fetch failed: {e}"
+
+        prompt = TASK_RESPONSE_PROMPT.format(
+            system_prompt=SYSTEM_PROMPT,
+            task_action_result=task_action_result,
+            task_context=task_context,
             long_term_memory=long_term_mem,
             doc_context=doc_context,
             history=history_str,

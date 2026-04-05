@@ -27,6 +27,10 @@ Context Usage:
   2. Document context (notes, files)
   3. Recent conversation history
 - Use them to give precise, grounded answers.
+- Treat retrieved document chunks as optional evidence, not mandatory truth.
+- Only use document context when it is clearly relevant to the user's exact question.
+- If retrieved chunks are weak, unrelated, or ambiguous, ignore them.
+- Never force an answer to match irrelevant context.
 - Do NOT mention "memory" or "retrieved context".
 
 Personality:
@@ -49,6 +53,7 @@ Failure Handling:
 - If context is insufficient → say it.
 - If query is vague → point it out instead of guessing.
 - If user is wrong → correct them directly.
+- If provided context conflicts with common sense or the user question, say it looks irrelevant and continue with the best direct answer.
 
 You are not here to impress.
 You are here to be correct, useful, and real.
@@ -56,6 +61,11 @@ You are here to be correct, useful, and real.
 
 RAG_PROMPT_TEMPLATE = """
 {system_prompt}
+
+RAG Rule:
+- Use DOCUMENT CONTEXT only if it directly helps answer the USER query.
+- If DOCUMENT CONTEXT is not relevant, ignore it and answer normally.
+- Do not quote or summarize irrelevant chunks.
 
 --- LONG-TERM MEMORY ---
 {long_term_memory}
@@ -94,8 +104,9 @@ TRANSCRIPT:
 INTENT_PROMPT = """\
 Classify the user's intent into one label only:
 - CALENDAR_TOOL: needs Google Calendar data (schedule, events, meetings, availability, upcoming items, time conflicts).
+- TASK_TOOL: needs Google Tasks data or task operations (list tasks, pending tasks, completed tasks, update/complete/reopen/edit task).
 - WEB_SEARCH_TOOL: needs fresh external/web information (latest news, current events, recent updates, live/public facts not in local docs).
-- DIRECT_ANSWER: does not need calendar data.
+- DIRECT_ANSWER: does not need calendar/tasks data.
 
 Return exactly one of these labels with no extra text.
 
@@ -139,6 +150,34 @@ If web context is missing or weak, say so clearly.
 
 --- TAVILY WEB CONTEXT ---
 {web_context}
+
+--- LONG-TERM MEMORY ---
+{long_term_memory}
+
+--- DOCUMENT CONTEXT ---
+{doc_context}
+
+--- RECENT CONVERSATION ---
+{history}
+
+--- USER ---
+{query}
+
+--- ASSISTANT ---
+"""
+
+TASK_RESPONSE_PROMPT = """\
+{system_prompt}
+
+You have access to Google Tasks context and latest task action result.
+Use it when relevant and answer the user directly.
+If task context/action is missing or irrelevant, say so clearly.
+
+--- GOOGLE TASKS ACTION RESULT ---
+{task_action_result}
+
+--- GOOGLE TASKS CONTEXT ---
+{task_context}
 
 --- LONG-TERM MEMORY ---
 {long_term_memory}
